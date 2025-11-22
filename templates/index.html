@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Ed25519 Digital Signature | IoT Crypto Demo</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --bg1:#1f0030; --bg2:#0a0014; --accent1:#7b2ff7; --accent2:#f107a3;
+      --card: rgba(255,255,255,0.06); --muted: #c7c1d9;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; font-family:'Poppins',sans-serif; color:#fff;
+      background: radial-gradient(circle at top left, var(--bg1), var(--bg2));
+      -webkit-font-smoothing:antialiased;
+    }
+
+    header{
+      background: linear-gradient(90deg,var(--accent1),var(--accent2));
+      padding:18px 22px;
+      display:flex; align-items:center; gap:20px; justify-content:space-between;
+      box-shadow:0 6px 18px rgba(0,0,0,0.35);
+    }
+    header h1{ margin:0; font-size:1.15rem; font-weight:600; letter-spacing:0.2px}
+    header p{ margin:0; opacity:0.95; font-size:0.85rem; color:#f6f0ff }
+
+    nav.tabs{ display:flex; gap:10px; }
+    .tab{
+      padding:8px 12px; border-radius:8px; cursor:pointer; font-weight:600;
+      background: rgba(255,255,255,0.08); border:0; color:#fff;
+    }
+    .tab.active { background: rgba(255,255,255,0.18); box-shadow: 0 6px 20px rgba(123,47,247,0.12); }
+
+    main { max-width:1000px; margin:36px auto; padding:0 20px 60px; }
+
+    .section {
+      display:none; background:var(--card); padding:22px; border-radius:14px;
+      box-shadow: 0 6px 30px rgba(0,0,0,0.45); margin-bottom:22px;
+      border: 1px solid rgba(255,255,255,0.03);
+    }
+    .section.active { display:block; animation:slideIn .28s ease; }
+    @keyframes slideIn { from{opacity:0; transform:translateY(10px)} to{opacity:1; transform:none} }
+
+    .grid { display:grid; grid-template-columns: 1fr 360px; gap:18px; align-items:start; }
+    .card { padding:14px; border-radius:10px; background: rgba(255,255,255,0.03); }
+
+    label{ display:block; font-size:0.85rem; color:var(--muted); margin-bottom:8px }
+    input[type="text"], textarea {
+      width:100%; padding:10px 12px; border-radius:8px; border:0; outline:none;
+      background: rgba(255,255,255,0.04); color:#fff; font-family:monospace; font-size:0.95rem;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.02);
+      overflow-wrap: break-word;
+      word-break: break-all; 
+    }
+    textarea{ min-height:110px; resize:vertical; font-family:inherit }
+
+    .row { display:flex; gap:10px; align-items:center }
+    .btn {
+      background: linear-gradient(90deg,var(--accent1),var(--accent2));
+      color:#fff; padding:9px 14px; border-radius:10px; border:0; cursor:pointer;
+      font-weight:700; box-shadow:0 6px 18px rgba(241,7,163,0.12);
+    }
+    .btn.ghost { background:transparent; border:1px solid rgba(255,255,255,0.06); }
+    .btn.small { padding:7px 10px; font-size:0.9rem; border-radius:8px }
+    .btn[disabled]{ opacity:0.5; cursor:not-allowed; transform:none }
+
+   .output {
+  margin-top:12px;
+  padding:12px;
+  border-radius:8px;
+  background: rgba(0,0,0,0.25);
+  font-family:monospace;
+  font-size:0.9rem;
+  color:#baf7e6;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;   /* NEW */
+  word-break: break-all;       /* NEW – ensures hex wraps properly */
+ }
+
+
+    .muted { color:var(--muted); font-size:0.88rem; }
+    .small-muted { font-size:0.8rem; color:#cfc7df; margin-top:6px }
+
+    .status { margin-top:10px; padding:10px; border-radius:8px; }
+    .status.ok { background: rgba(78,252,156,0.09); color:#bfffe5; border:1px solid rgba(78,252,156,0.08) }
+    .status.err { background: rgba(255,78,110,0.06); color:#ffc6d0; border:1px solid rgba(255,78,110,0.06) }
+
+    .copy-btn { background:transparent; border:1px solid rgba(255,255,255,0.06); padding:6px 8px; border-radius:8px; color:#fff; cursor:pointer; }
+    footer { text-align:center; color:#c4bfe6; margin-top:18px; opacity:0.9; }
+
+    /* responsive */
+    @media (max-width:940px){ .grid{ grid-template-columns: 1fr; } .card { order:2 } }
+  </style>
+</head>
+<body>
+  <header>
+    <div style="display:flex; gap:12px; align-items:center;">
+      <h1>🔐 Ed25519 Demo</h1>
+      <p style="margin-left:6px; font-size:0.88rem; opacity:0.95">Classroom reference — not production</p>
+    </div>
+
+    <nav class="tabs" aria-label="tabs">
+      <button class="tab active" data-tab="overview">Overview</button>
+      <button class="tab" data-tab="keygen">Key Generation</button>
+      <button class="tab" data-tab="sign">Sign Message</button>
+      <button class="tab" data-tab="verify">Verify Signature</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- Overview -->
+    <section id="overview" class="section active">
+      <h2>What this demo shows</h2>
+      <p class="muted">Ed25519 steps: SHA-512(seed) → clamp → secret scalar a → A = a·B. Sign: r = H(prefix||M); R = r·B; k = H(R||A||M); S = r + k·a (mod l). Verify: S·B ?= R + k·A.</p>
+      <div class="grid" style="margin-top:16px">
+        <div class="card">
+          <h3 style="margin:0 0 8px 0">Quick demo flow</h3>
+          <ol style="padding-left:18px; margin:6px 0 0 0; color:#d9d4ef;">
+            <li>Generate key pair (seed kept private in memory).</li>
+            <li>Sign a message (deterministic nonce from seed).</li>
+            <li>Verify the signature with public key & exact message.</li>
+            <li>Use <strong>Sign + Debug</strong> to show intermediate values for teaching.</li>
+          </ol>
+        </div>
+
+        <div class="card">
+          <h3 style="margin:0 0 8px 0">Important notes</h3>
+          <div class="small-muted">
+            • Copy keys/signatures using the copy buttons.<br>
+            • Inputs are sanitized: spaces/newlines/semicolons removed from hex fields.<br>
+            • Message whitespace matters — you can compare raw vs trimmed before verifying.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Key Generation -->
+    <section id="keygen" class="section">
+      <div class="grid">
+        <div>
+          <h2 style="margin:0 0 12px 0">Generate Key Pair</h2>
+          <div class="row" style="gap:12px">
+            <button id="genKeyBtn" class="btn">Generate Key</button>
+            <button id="clearStoreBtn" class="btn ghost small">Clear Stored Key</button>
+          </div>
+
+          <div id="keyInfo" class="output" style="margin-top:14px">No key generated yet.</div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin:0 0 8px 0">Stored key (in-browser)</h3>
+          <div class="muted">Kid is stored in-memory for this session only (not persisted).</div>
+          <div style="margin-top:10px">
+            <label>Key ID</label>
+            <input id="kidField" type="text" readonly placeholder="—" />
+            <label style="margin-top:8px">Public Key (hex)</label>
+            <input id="pkField" type="text" readonly placeholder="—" />
+            <div style="display:flex; gap:8px; margin-top:10px">
+              <button id="copyPkBtn" class="copy-btn">Copy Public Key</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Sign -->
+    <section id="sign" class="section">
+      <div class="grid">
+        <div>
+          <h2 style="margin:0 0 12px 0">Sign Message</h2>
+
+          <label>Message (exact bytes)</label>
+          <textarea id="msgInput" placeholder="Type the message you want to sign..."></textarea>
+
+          <div style="display:flex; gap:8px; margin-top:12px">
+            <button id="signBtn" class="btn">Sign Message</button>
+            <button id="debugSignBtn" class="btn ghost">Sign + Debug</button>
+            <button id="autoFillVerify" class="btn small ghost">Auto-fill Verify</button>
+          </div>
+
+          <div id="signStatus" class="status" style="display:none; margin-top:12px"></div>
+
+          <div id="signResult" class="output" style="display:none; margin-top:12px"></div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin:0 0 10px 0">Signature & utilities</h3>
+          <label>Signature (hex)</label>
+          <input id="sigField" type="text" readonly placeholder="—" />
+          <div style="display:flex; gap:8px; margin-top:10px">
+            <button id="copySigBtn" class="copy-btn">Copy Signature</button>
+            <button id="pasteSigBtn" class="copy-btn">Paste into Verify</button>
+          </div>
+
+          <div style="margin-top:14px">
+            <label>Debug output (optional)</label>
+            <div id="debugOutput" class="output" style="color:#ffdca8; max-height:300px; overflow:auto; display:none"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Verify -->
+    <section id="verify" class="section">
+      <div class="grid">
+        <div>
+          <h2 style="margin:0 0 12px 0">Verify Signature</h2>
+
+          <label>Public Key (hex)</label>
+          <input id="verifyKey" type="text" placeholder="paste or auto-fill public key hex" />
+
+          <label style="margin-top:10px">Signature (hex)</label>
+          <input id="verifySig" type="text" placeholder="paste signature hex" />
+
+          <label style="margin-top:10px">Message (exact bytes)</label>
+          <textarea id="verifyMsg" placeholder="Enter message to verify (must match signed message exactly)"></textarea>
+
+          <div style="display:flex; gap:8px; margin-top:12px">
+            <button id="verifyBtn" class="btn">Verify Signature</button>
+            <button id="trimCheckBtn" class="btn small ghost">Compare Raw vs Trimmed</button>
+          </div>
+
+          <div id="verifyStatus" class="status" style="display:none; margin-top:12px"></div>
+          <div id="verifyDetails" class="output" style="display:none; margin-top:12px"></div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin:0 0 10px 0">Quick helpers</h3>
+          <div class="muted">Copy values from keygen/sign sections or paste manually. The UI will strip invalid hex characters automatically.</div>
+
+          <div style="display:flex; gap:8px; margin-top:12px">
+            <button id="copyVerifyPkBtn" class="copy-btn">Copy Public Key</button>
+            <button id="copyVerifySigBtn" class="copy-btn">Copy Signature</button>
+          </div>
+
+          <div style="margin-top:12px">
+            <label>Raw vs Trimmed preview</label>
+            <div id="rawPreview" class="output" style="color:#ffeebb; display:none"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer>© 2025 Ed25519 IoT Crypto Demo — Educational Reference</footer>
+  </main>
+
+  <script>
+    // --- helpers ---
+    const qs = sel => document.querySelector(sel);
+    const sanitizeHex = s => (s || "").replace(/[^0-9a-fA-F]/g, "").toLowerCase();
+
+    const setStatus = (el, ok, text) => {
+      el.style.display = "block";
+      el.className = "status " + (ok ? "ok" : "err");
+      el.textContent = text;
+    };
+
+    const clearStatus = el => { el.style.display = "none"; el.textContent = ""; };
+
+    // tabs
+    document.querySelectorAll('.tab').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+        btn.classList.add('active');
+        document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));
+        document.getElementById(btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    // stored state
+    let KID = null;
+    let PUBLIC_KEY = null;
+    let SIGNATURE = null;
+
+    // elements
+    const genKeyBtn = qs('#genKeyBtn');
+    const keyInfo = qs('#keyInfo');
+    const kidField = qs('#kidField');
+    const pkField = qs('#pkField');
+    const copyPkBtn = qs('#copyPkBtn');
+    const clearStoreBtn = qs('#clearStoreBtn');
+
+    const msgInput = qs('#msgInput');
+    const signBtn = qs('#signBtn');
+    const debugSignBtn = qs('#debugSignBtn');
+    const signStatus = qs('#signStatus');
+    const signResult = qs('#signResult');
+    const sigField = qs('#sigField');
+    const copySigBtn = qs('#copySigBtn');
+    const pasteSigBtn = qs('#pasteSigBtn');
+    const debugOutput = qs('#debugOutput');
+    const autoFillVerify = qs('#autoFillVerify');
+
+    const verifyKey = qs('#verifyKey');
+    const verifySig = qs('#verifySig');
+    const verifyMsg = qs('#verifyMsg');
+    const verifyBtn = qs('#verifyBtn');
+    const verifyStatus = qs('#verifyStatus');
+    const verifyDetails = qs('#verifyDetails');
+    const rawPreview = qs('#rawPreview');
+    const trimCheckBtn = qs('#trimCheckBtn');
+
+    // utility: copy text
+    async function copyText(t){ try { await navigator.clipboard.writeText(t); return true; } catch(e){ return false; } }
+
+    // --- Key generation ---
+    genKeyBtn.addEventListener('click', async ()=>{
+      genKeyBtn.disabled = true;
+      genKeyBtn.textContent = 'Generating...';
+      try{
+        const res = await fetch('/generate-key', { method:'POST' });
+        const data = await res.json();
+        if(data.kid && data.public_key){
+          KID = data.kid;
+          PUBLIC_KEY = sanitizeHex(data.public_key);
+          kidField.value = KID;
+          pkField.value = PUBLIC_KEY;
+          keyInfo.textContent = `✅ Key generated\nKid: ${KID}\nPublic Key:\n${PUBLIC_KEY}`;
+          setStatus(signStatus, true, 'Key ready. Use Sign or Sign+Debug to create signatures.');
+        } else {
+          keyInfo.textContent = JSON.stringify(data, null, 2);
+          setStatus(signStatus, false, 'Failed to generate key (unexpected response).');
+        }
+      } catch(err){
+        keyInfo.textContent = 'Network error: ' + err;
+        setStatus(signStatus, false, 'Network error generating key.');
+      } finally {
+        genKeyBtn.disabled = false;
+        genKeyBtn.textContent = 'Generate Key';
+      }
+    });
+
+    copyPkBtn.addEventListener('click', async ()=>{
+      if(!PUBLIC_KEY) return alert('No public key to copy — generate a key first.');
+      const ok = await copyText(PUBLIC_KEY);
+      alert(ok ? 'Public key copied to clipboard' : 'Copy failed — use manual select');
+    });
+
+    clearStoreBtn.addEventListener('click', ()=>{
+      KID = null; PUBLIC_KEY = null; SIGNATURE = null;
+      kidField.value = ''; pkField.value = ''; sigField.value = '';
+      keyInfo.textContent = 'Cleared stored key in this session.';
+      clearStatus(signStatus);
+      debugOutput.style.display = 'none';
+    });
+
+    // --- Sign message ---
+    async function doSign(debug=false){
+      if(!KID) return alert('Generate a key pair first (Key Generation tab).');
+      const msg = msgInput.value || "";
+      if(msg.length === 0) { alert('Please enter a message to sign.'); return; }
+
+      // UI lock
+      signBtn.disabled = true; debugSignBtn.disabled = true; autoFillVerify.disabled = true;
+      signBtn.textContent = 'Signing...';
+
+      try {
+        const url = debug ? '/debug-sign' : '/sign';
+        const res = await fetch(url, {
+          method:'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ kid: KID, message: msg })
+        });
+        const data = await res.json();
+        if(res.ok && data.signature){
+          SIGNATURE = sanitizeHex(data.signature);
+          sigField.value = SIGNATURE;
+          signResult.style.display = 'block';
+          signResult.textContent = `✅ Signature created\nSignature (hex):\n${SIGNATURE}`;
+          setStatus(signStatus, true, 'Signature generated and stored in session. Use Verify tab to validate.');
+
+          // show debug if provided
+          if(debug){
+            debugOutput.style.display = 'block';
+            debugOutput.textContent = JSON.stringify(data, null, 2);
+          } else {
+            debugOutput.style.display = 'none';
+          }
+        } else {
+          signResult.style.display = 'block';
+          signResult.textContent = 'Error creating signature: ' + (data.error || JSON.stringify(data));
+          setStatus(signStatus, false, 'Signature failed: ' + (data.error || 'see output'));
+        }
+      } catch(err){
+        signResult.style.display = 'block';
+        signResult.textContent = 'Network error: ' + err;
+        setStatus(signStatus, false, 'Network error while signing.');
+      } finally {
+        signBtn.disabled = false; debugSignBtn.disabled = false; autoFillVerify.disabled = false;
+        signBtn.textContent = 'Sign Message';
+      }
+    }
+
+    signBtn.addEventListener('click', ()=>doSign(false));
+    debugSignBtn.addEventListener('click', ()=>doSign(true));
+
+    copySigBtn.addEventListener('click', async ()=>{
+      if(!SIGNATURE) return alert('No signature to copy — create one first.');
+      const ok = await copyText(SIGNATURE);
+      alert(ok ? 'Signature copied' : 'Copy failed');
+    });
+
+    pasteSigBtn.addEventListener('click', ()=>{
+      if(SIGNATURE) verifySig.value = SIGNATURE;
+      else alert('No signature in session — sign a message first.');
+    });
+
+    autoFillVerify.addEventListener('click', ()=>{
+      if(PUBLIC_KEY) verifyKey.value = PUBLIC_KEY;
+      if(SIGNATURE) verifySig.value = SIGNATURE;
+      alert('Auto-filled Public Key and Signature into Verify tab (go to Verify).');
+      document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+      document.querySelector('[data-tab="verify"]').classList.add('active');
+      document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));
+      document.getElementById('verify').classList.add('active');
+    });
+
+    // --- Verify ---
+    verifyBtn.addEventListener('click', async ()=>{
+      verifyStatus.style.display = 'none'; verifyDetails.style.display = 'none'; rawPreview.style.display = 'none';
+      const pk_raw = verifyKey.value || "";
+      const sig_raw = verifySig.value || "";
+      const msg_raw = verifyMsg.value || "";
+
+      const pk = sanitizeHex(pk_raw);
+      const sig = sanitizeHex(sig_raw);
+      const msg = msg_raw; // do not auto-trim before sending; but we will show comparison
+
+      if(pk.length === 0){ alert('Provide public key hex'); return; }
+      if(sig.length === 0){ alert('Provide signature hex'); return; }
+      if(msg.length === 0){ alert('Provide message to verify'); return; }
+
+      // Show raw vs trimmed preview
+      rawPreview.style.display = 'block';
+      rawPreview.textContent = `Public Key (sanitized):\n${pk}\n\nSignature (sanitized):\n${sig}\n\nMessage (raw bytes length): ${msg.length}\nMessage (trimmed bytes length): ${msg.trim().length}`;
+      
+      verifyBtn.disabled = true; verifyBtn.textContent = 'Verifying...';
+
+      try {
+        const res = await fetch('/verify', {
+          method:'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ public_key: pk, signature: sig, message: msg })
+        });
+        const data = await res.json();
+        if(res.ok && data.valid){
+          setStatus(verifyStatus, true, '✅ Signature VALID — message authentic.');
+          verifyDetails.style.display = 'block';
+          verifyDetails.textContent = 'Signature valid. (S·B == R + H(R,A,M)·A)';
+        } else {
+          setStatus(verifyStatus, false, '❌ Signature INVALID — ' + (data.error || 'signature mismatch'));
+          verifyDetails.style.display = 'block';
+          verifyDetails.textContent = 'Server response: ' + JSON.stringify(data);
+        }
+      } catch(err){
+        setStatus(verifyStatus, false, 'Network error verifying signature: ' + err);
+      } finally {
+        verifyBtn.disabled = false; verifyBtn.textContent = 'Verify Signature';
+      }
+    });
+
+    trimCheckBtn.addEventListener('click', ()=>{
+      const raw = verifyMsg.value || "";
+      const trimmed = raw.trim();
+      rawPreview.style.display = 'block';
+      rawPreview.textContent = `Message RAW (len ${raw.length}):\n${raw}\n\nMessage TRIMMED (len ${trimmed.length}):\n${trimmed}`;
+    });
+
+    // copy helpers for verify side
+    qs('#copyVerifyPkBtn')?.addEventListener('click', async ()=>{
+      const ok = await copyText(verifyKey.value || '');
+      alert(ok ? 'Public key copied' : 'Copy failed');
+    });
+    qs('#copyVerifySigBtn')?.addEventListener('click', async ()=>{
+      const ok = await copyText(verifySig.value || '');
+      alert(ok ? 'Signature copied' : 'Copy failed');
+    });
+
+    // initial small UX: paste public key into verify when pkField clicked
+    pkField.addEventListener('click', ()=>{ if(pkField.value) verifyKey.value = pkField.value; });
+
+    // On load: try to prefill inputs if single key present
+    window.addEventListener('load', ()=>{
+      if(pkField.value) { PUBLIC_KEY = pkField.value; }
+      if(SIG_FIELD && SIG_FIELD.value) SIGNATURE = SIG_FIELD.value;
+    });
+
+  </script>
+</body>
+</html>
